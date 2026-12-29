@@ -283,7 +283,7 @@
       }
 
       /* ---------- detail panel ----------
-         Desktop: a drawer twice the old width (400px -> 800px) sliding in
+         Desktop: a wide drawer (960px, capped by the viewport) sliding in
          from the right, portrait and type scaled up to fill it.
          Phone (<=640px, below): full-screen sheet rising from the bottom. */
       body.panel-open { overflow: hidden; }
@@ -293,7 +293,7 @@
       }
       .scrim.on { opacity: 1; pointer-events: auto; }
       .panel {
-        position: fixed; top: 0; right: 0; bottom: 0; width: min(800px, 94vw); z-index: 50;
+        position: fixed; top: 0; right: 0; bottom: 0; width: min(960px, 94vw); z-index: 50;
         background: var(--surface); border-left: 1px solid var(--line-strong);
         box-shadow: var(--shadow-lg); transform: translateX(105%);
         visibility: hidden;
@@ -344,6 +344,9 @@
       }
       .panel .p-portrait figcaption a:hover { color: var(--accent); }
       .panel h2 { font-family: var(--serif); font-weight: 900; font-size: 42px; line-height: 1.2; margin: 0 0 8px; letter-spacing: .03em; }
+      /* a photographer's name never wraps; fitPanelTitle() steps the size
+         down when a long name (5-6 chars) would overflow its column */
+      .panel .p-head:not(.p-head-org) h2 { white-space: nowrap; }
       .panel .p-sub { color: var(--ink-2); font-size: 15px; line-height: 1.75; }
       .panel .p-years { font-size: 16.5px; letter-spacing: .06em; color: var(--ink-2); margin-top: 10px; }
       .panel .p-tags { display: flex; flex-wrap: wrap; gap: 8px; margin: 20px 0 0; }
@@ -1456,8 +1459,23 @@
       var panel = document.getElementById("panel");
       var panelBody = document.getElementById("panelBody");
       var scrim = document.getElementById("scrim");
+      /* keep the name on one line: shrink the title until it fits its column */
+      function fitPanelTitle() {
+        var h = panelBody.querySelector(".p-head:not(.p-head-org) h2");
+        if (!h) return;
+        h.style.fontSize = "";
+        var size = parseFloat(getComputedStyle(h).fontSize);
+        while (h.scrollWidth > h.clientWidth && size > 17) {
+          size -= 1;
+          h.style.fontSize = size + "px";
+        }
+      }
+      window.addEventListener("resize", function () {
+        if (panel.classList.contains("on")) fitPanelTitle();
+      });
       function showPanel(html) {
         panelBody.innerHTML = html;
+        fitPanelTitle();
         panel.scrollTop = 0;
         panel.classList.add("on"); scrim.classList.add("on");
         document.body.classList.add("panel-open");
