@@ -654,6 +654,29 @@
         text-decoration: underline; text-underline-offset: 3px;
       }
       .empty-rel { font-size: 15px; color: var(--ink-3); line-height: 1.85; }
+      /* copyright / takedown notice: panel foot + lightbox corner */
+      .panel .copyright {
+        margin: 46px 0 0; padding-top: 16px; border-top: 1px solid var(--line);
+        font-size: 12px; line-height: 1.85; color: var(--ink-3);
+      }
+      .panel .copyright a {
+        color: var(--ink-2); text-decoration: underline;
+        text-underline-offset: 3px; text-decoration-color: var(--line-strong);
+        padding: 2px 0;
+      }
+      .panel .copyright a:hover { color: var(--accent); }
+      .lb-copyright {
+        position: absolute; z-index: 2; right: 16px; margin: 0;
+        bottom: calc(72px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
+        max-width: min(92vw, 560px); text-align: right;
+        font-size: 10.5px; line-height: 1.6; letter-spacing: .02em;
+        color: var(--ink-3); pointer-events: none;
+      }
+      .lb-copyright a {
+        color: var(--ink-2); text-decoration: underline;
+        text-underline-offset: 3px; pointer-events: auto; padding: 2px 0;
+      }
+      .lb-copyright a:hover { color: var(--accent); }
 
       /* narrow desktop / tablet: keep the side-by-side header, step it down */
       @media (max-width: 920px) and (min-width: 641px) {
@@ -793,6 +816,7 @@
     <aside class="panel" id="panel" aria-label="详情面板" aria-hidden="true">
       <button class="close" id="panelClose" aria-label="关闭详情">✕</button>
       <div id="panelBody"></div>
+      <p class="copyright">本站为非商业摄影史资料整理，图片版权归原作者及权利方所有，均已标注出处；如有侵权请联系删除：<a href="mailto:chabusi@muse.ai">chabusi@muse.ai</a></p>
     </aside>
 
     <div class="lightbox" id="lightbox" role="dialog" aria-modal="true"
@@ -808,6 +832,7 @@
         <div class="lb-title" id="lbTitle"></div>
         <div class="lb-source" id="lbSource"></div>
       </div>
+      <p class="lb-copyright">图片版权归原作者所有 · 非商业引用 · 侵权联系 <a href="mailto:chabusi@muse.ai">chabusi@muse.ai</a></p>
     </div>
 
     <script>
