@@ -264,6 +264,32 @@
                     0 0 18px color-mix(in srgb, var(--c, #9a9488) 80%, transparent);
       }
       .node.org-self .n-name { color: #fffdf6; }
+      /* org-view clones （分身）: a person belonging to several
+         organizations appears in every one of its blocks. The primary
+         appearance stays solid; secondary clones read as echoes —
+         dashed pill, hollow star point in that org's colour, smaller
+         faded name — and light up together with the primary on hover */
+      .node.is-clone { border-style: dashed; border-color: rgba(236,231,219,.16); }
+      .node.is-clone .avatar {
+        background: transparent; border: 1.5px solid var(--c, #9a9488);
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--c, #9a9488) 10%, transparent),
+                    0 0 8px color-mix(in srgb, var(--c, #9a9488) 26%, transparent);
+      }
+      .node.is-clone .n-name {
+        font-size: 14px; color: color-mix(in srgb, var(--ink) 64%, transparent);
+      }
+      .node.is-clone .n-name.long { font-size: 12.5px; }
+      .node.is-clone .n-years { color: color-mix(in srgb, var(--ink-3) 78%, transparent); }
+      .node.is-clone:hover { border-color: rgba(236,231,219,.4); }
+      .node.is-clone.selected { border-color: var(--accent); }
+      .node.is-clone.selected .n-name,
+      .node.is-clone.org-self .n-name { color: #fffdf6; }
+      .node.is-clone.org-hot {
+        border-color: color-mix(in srgb, var(--c, #9a9488) 55%, transparent);
+      }
+      .node.is-clone.org-self { border-color: var(--c, #9a9488); }
+      /* outside the org view clones merge back into the primary node */
+      .node.clone-hidden { opacity: 0 !important; pointer-events: none; }
 
       /* timeline mode: node becomes a lifespan bar */
       .bar-years { display: none; }
@@ -769,6 +795,8 @@
         .n-years { margin-left: 15px; }
         .n-name { font-size: 14.5px; }
         .n-name.long { font-size: 13px; }
+        .node.is-clone .n-name { font-size: 13.5px; }
+        .node.is-clone .n-name.long { font-size: 12px; }
         .org-block-head .nm { font-size: 13.5px; white-space: nowrap; }
       }
       @media (prefers-reduced-motion: reduce) {
@@ -969,6 +997,22 @@
           .filter(function (p) { return p.organizations.indexOf(name) >= 0; })
           .map(function (p) { return p.id; }));
       });
+      /* org-view clones （分身）: membership comes from each
+         organization's member list. A person in several organizations
+         keeps one solid primary node (PRIMARY_ORG) and gains a faded
+         clone in every other organization they belong to, so no
+         affiliation is hidden. Other views keep one node per person:
+         clones merge back into the primary and fade out. */
+      var ORG_CLONES = [];
+      DATA.organizations.forEach(function (o) {
+        o.members.forEach(function (m) {
+          var p = P[m.photographer];
+          if (!p || orgIdOf(p) === o.id) return;
+          var key = p.id + "@" + o.id;
+          if (ORG_CLONES.some(function (c) { return c.key === key; })) return;
+          ORG_CLONES.push({ id: p.id, orgId: o.id, key: key });
+        });
+      });
 
       var stage = document.getElementById("stage");
       var decorEl = document.getElementById("decor");
@@ -994,20 +1038,40 @@
         return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       }
 
-      /* ---------- node elements ---------- */
-      var nodeEls = {};
-      DATA.photographers.forEach(function (p) {
+      /* ---------- node elements ----------
+         One primary element per photographer, plus a clone element per
+         secondary organization membership (org view only). Clones share
+         the person's id, so click, hover and selection stay in sync
+         across every appearance; they carry no founder badge, since
+         FOUNDERS describes the primary affiliation. */
+      var nodeEls = {}, cloneEls = {}, cloneRects = {};
+      var allNodeEls = [];   /* every appearance: {id, el} */
+      function makeNode(p, cloneOrg) {
         var b = document.createElement("button");
-        b.className = "node" + (FOUNDERS[p.id] ? " is-founder" : "") + (p.death ? "" : " living");
+        b.className = "node" +
+          (!cloneOrg && FOUNDERS[p.id] ? " is-founder" : "") +
+          (p.death ? "" : " living") +
+          (cloneOrg ? " is-clone clone-hidden" : "");
         b.dataset.id = p.id;
-        b.style.setProperty("--c", colorOf(p));
-        b.setAttribute("aria-label", p.name_zh + "，" + yearsOf(p));
+        if (cloneOrg) b.dataset.org = cloneOrg.id;
+        b.style.setProperty("--c", cloneOrg ? ORG_COLORS[cloneOrg.id] : colorOf(p));
+        if (cloneOrg) {
+          var primaryOrg = ORGS[orgIdOf(p)];
+          b.setAttribute("aria-label", p.name_zh + "，" + yearsOf(p) +
+            "，兼属" + cloneOrg.name);
+          b.title = "兼属 " + cloneOrg.name +
+            (primaryOrg ? " · 主组织 " + primaryOrg.name : "");
+          b.tabIndex = -1;
+          b.setAttribute("aria-hidden", "true");
+        } else {
+          b.setAttribute("aria-label", p.name_zh + "，" + yearsOf(p));
+        }
         b.innerHTML =
           '<span class="head"><span class="name-row">' +
           '<span class="avatar" aria-hidden="true"></span>' +
           '<span class="n-name' + (p.name_zh.length >= 5 ? " long" : "") + '">' + esc(p.name_zh) + "</span></span>" +
           '<span class="n-years">' + yearsOf(p) +
-          (FOUNDERS[p.id] ? '<span class="founder-badge">创始人</span>' : '') +
+          (!cloneOrg && FOUNDERS[p.id] ? '<span class="founder-badge">创始人</span>' : '') +
           "</span></span>" +
           '<span class="bar-years">' + p.birth + "–" + (p.death || "至今") + "</span>";
         b.addEventListener("click", function (e) { e.stopPropagation(); openPhotographer(p.id); });
@@ -1026,8 +1090,16 @@
           if (hoverId === p.id) { hoverId = null; applyHighlight(); }
         });
         nodesEl.appendChild(b);
-        nodeEls[p.id] = b;
+        allNodeEls.push({ id: p.id, el: b });
+        return b;
+      }
+      DATA.photographers.forEach(function (p) {
+        nodeEls[p.id] = makeNode(p, null);
         rects[p.id] = { x: 0, y: 0, w: 140, h: 48 };
+      });
+      ORG_CLONES.forEach(function (c) {
+        cloneEls[c.key] = makeNode(P[c.id], ORGS[c.orgId]);
+        cloneRects[c.key] = { x: 0, y: 0, w: 140, h: 48 };
       });
 
       /* ---------- edge elements ---------- */
@@ -1066,12 +1138,17 @@
           e.el.style.opacity = op;
         });
       }
+      function placeNode(el, r) {
+        el.style.transform = "translate(" + r.x.toFixed(1) + "px," + r.y.toFixed(1) + "px)";
+        el.style.width = r.w.toFixed(1) + "px";
+        el.style.height = r.h.toFixed(1) + "px";
+      }
       function applyRects() {
         DATA.photographers.forEach(function (p) {
-          var r = rects[p.id], el = nodeEls[p.id];
-          el.style.transform = "translate(" + r.x.toFixed(1) + "px," + r.y.toFixed(1) + "px)";
-          el.style.width = r.w.toFixed(1) + "px";
-          el.style.height = r.h.toFixed(1) + "px";
+          placeNode(nodeEls[p.id], rects[p.id]);
+        });
+        ORG_CLONES.forEach(function (c) {
+          placeNode(cloneEls[c.key], cloneRects[c.key]);
         });
         drawEdges();
       }
@@ -1278,21 +1355,29 @@
 
       function layoutOrg(W) {
         var cw = cardWidth(W), gap = 12, padIn = 12;
+        /* every member appears in the block: solid where this is their
+           primary organization, as a faded clone （分身） where it is a
+           secondary affiliation */
         var blocks = ORG_ORDER.map(function (o) {
-          return { org: o, members: DATA.photographers.filter(function (p) { return orgIdOf(p) === o.id; }) };
+          var entries = o.members.map(function (m) {
+            var p = P[m.photographer];
+            return p ? { p: p, clone: orgIdOf(p) !== o.id, key: p.id + "@" + o.id } : null;
+          }).filter(function (e) { return !!e; });
+          return { org: o, entries: entries };
         });
         blocks.push({ org: { id: "independent", name: "未加入上述团体", founded: null },
-          members: DATA.photographers.filter(function (p) { return orgIdOf(p) === "independent"; })
-            .sort(function (a, b) { return a.birth - b.birth; }) });
-        /* founders first inside each block */
+          entries: DATA.photographers.filter(function (p) { return orgIdOf(p) === "independent"; })
+            .sort(function (a, b) { return a.birth - b.birth; })
+            .map(function (p) { return { p: p, clone: false, key: p.id }; }) });
+        /* founders first inside each block, clones included */
         blocks.forEach(function (bl) {
-          bl.members.sort(function (a, b) {
-            return (FOUNDERS[b.id] || 0) - (FOUNDERS[a.id] || 0) || a.birth - b.birth; });
+          bl.entries.sort(function (a, b) {
+            return (FOUNDERS[b.p.id] || 0) - (FOUNDERS[a.p.id] || 0) || a.p.birth - b.p.birth; });
         });
-        var pos = {}, html = "";
+        var pos = {}, clonePos = {}, html = "";
         var x = 0, y = 14, rowH = 0;
         blocks.forEach(function (bl) {
-          var n = bl.members.length;
+          var n = bl.entries.length;
           var maxCols = Math.max(1, Math.floor((W - padIn * 2 + 8) / (cw + 8)));
           var cols = n === 0 ? 1 : Math.min(maxCols, n <= 2 ? n : (n <= 3 ? 3 : Math.ceil(Math.sqrt(n * 1.7))));
           if (bl.org.id === "independent") cols = Math.min(maxCols, W < 640 ? 3 : 5);
@@ -1307,8 +1392,8 @@
           if (n === 0) rowsH = 66;
           else {
             for (var i = 0; i < n; i += cols) {
-              var rh = Math.max.apply(null, bl.members.slice(i, i + cols).map(function (p) {
-                return cardHeight(p, cw); }));
+              var rh = Math.max.apply(null, bl.entries.slice(i, i + cols).map(function (e) {
+                return cardHeight(e.p, cw); }));
               rowHeights.push(rh); rowsH += rh + (i ? 8 : 0);
             }
           }
@@ -1333,14 +1418,15 @@
           }
           html += "</div>";
           var my = y + headH;
-          bl.members.forEach(function (p, i) {
+          bl.entries.forEach(function (e, i) {
             var col = i % cols, row = Math.floor(i / cols);
             if (col === 0 && i > 0) my += rowHeights[row - 1] + 8;
-            pos[p.id] = { x: x + padIn + col * (cw + 8), y: my, w: cw, h: cardHeight(p, cw) };
+            var rect = { x: x + padIn + col * (cw + 8), y: my, w: cw, h: cardHeight(e.p, cw) };
+            if (e.clone) clonePos[e.key] = rect; else pos[e.p.id] = rect;
           });
           x += bw + gap; rowH = Math.max(rowH, bh);
         });
-        return { pos: pos, height: y + rowH + 18, decor: html };
+        return { pos: pos, clonePos: clonePos, height: y + rowH + 18, decor: html };
       }
 
       var LAYOUTS = { composite: layoutComposite, timeline: layoutTimeline,
@@ -1441,15 +1527,31 @@
         edgesEl.setAttribute("viewBox", "0 0 " + canvasW + " " + out.height);
         edgesEl.setAttribute("width", canvasW); edgesEl.setAttribute("height", out.height);
 
+        /* clones live only in the org view: entering it they split off
+           from the primary node toward their secondary block, leaving
+           it they merge back and fade out */
+        var clonesVisible = mode === "org";
+        var cloneTargets = {};
+        ORG_CLONES.forEach(function (c) {
+          cloneTargets[c.key] = (out.clonePos && out.clonePos[c.key]) || out.pos[c.id];
+          var el = cloneEls[c.key];
+          el.classList.toggle("clone-hidden", !clonesVisible);
+          el.tabIndex = clonesVisible ? 0 : -1;
+          if (clonesVisible) el.removeAttribute("aria-hidden");
+          else el.setAttribute("aria-hidden", "true");
+        });
+
         if (tween) cancelAnimationFrame(tween.raf);
-        var from = {}, startH = stage.clientHeight || out.height;
+        var from = {}, fromClone = {}, startH = stage.clientHeight || out.height;
         DATA.photographers.forEach(function (p) { from[p.id] = Object.assign({}, rects[p.id]); });
+        ORG_CLONES.forEach(function (c) { fromClone[c.key] = Object.assign({}, cloneRects[c.key]); });
         var fromOffset = currentOffset;
         var toOffset = centerOffset - (mode === "composite" ? pan : 0);
         updatePanUI();
         if (!animate || reducedMotion()) {
           tweening = false;
-          rects = out.pos; stage.style.height = out.height + "px";
+          rects = out.pos; cloneRects = cloneTargets;
+          stage.style.height = out.height + "px";
           applyRects(); applyPan(); return;
         }
         tweening = true;
@@ -1461,6 +1563,11 @@
             var f = from[p.id], g = out.pos[p.id];
             rects[p.id] = { x: f.x + (g.x-f.x)*e, y: f.y + (g.y-f.y)*e,
                             w: f.w + (g.w-f.w)*e, h: f.h + (g.h-f.h)*e };
+          });
+          ORG_CLONES.forEach(function (c) {
+            var f = fromClone[c.key], g = cloneTargets[c.key];
+            cloneRects[c.key] = { x: f.x + (g.x-f.x)*e, y: f.y + (g.y-f.y)*e,
+                                  w: f.w + (g.w-f.w)*e, h: f.h + (g.h-f.h)*e };
           });
           stage.style.height = (startH + (out.height - startH) * e) + "px";
           currentOffset = fromOffset + (toOffset - fromOffset) * e;
@@ -1486,15 +1593,17 @@
            the rest; otherwise the open panel's selection rules */
         var mates = hoverId ? ORG_MATES[hoverId] : null;
         var nb = selectedId ? neighborsOf(selectedId) : {};
-        DATA.photographers.forEach(function (p) {
-          var el = nodeEls[p.id];
-          el.classList.toggle("selected", !mates && p.id === selectedId);
-          el.classList.toggle("neighbor", !mates && !!nb[p.id]);
-          el.classList.toggle("org-self", p.id === hoverId);
-          el.classList.toggle("org-hot", !!mates && !!mates[p.id] && p.id !== hoverId);
+        /* every appearance of a person (primary + clones) shares state,
+           so hovering any one lights the rest together */
+        allNodeEls.forEach(function (inst) {
+          var el = inst.el;
+          el.classList.toggle("selected", !mates && inst.id === selectedId);
+          el.classList.toggle("neighbor", !mates && !!nb[inst.id]);
+          el.classList.toggle("org-self", inst.id === hoverId);
+          el.classList.toggle("org-hot", !!mates && !!mates[inst.id] && inst.id !== hoverId);
           el.classList.toggle("dim", mates
-            ? !mates[p.id]
-            : !!selectedId && p.id !== selectedId && !nb[p.id]);
+            ? !mates[inst.id]
+            : !!selectedId && inst.id !== selectedId && !nb[inst.id]);
         });
         edgeEls.forEach(function (e) {
           var hot = mates
@@ -2177,9 +2286,9 @@
         /* highlight members on the graph */
         var memberIds = {};
         o.members.forEach(function (m) { memberIds[m.photographer] = 1; });
-        DATA.photographers.forEach(function (p) {
-          nodeEls[p.id].classList.toggle("dim", !memberIds[p.id]);
-          nodeEls[p.id].classList.toggle("neighbor", !!memberIds[p.id]);
+        allNodeEls.forEach(function (inst) {
+          inst.el.classList.toggle("dim", !memberIds[inst.id]);
+          inst.el.classList.toggle("neighbor", !!memberIds[inst.id]);
         });
         var byName = {};
         DATA.photographers.forEach(function (p) { byName[p.name_zh] = p.id; });
