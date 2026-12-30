@@ -1030,6 +1030,9 @@
       var panThumbEl = document.getElementById("panThumb");
       var viewportW = 0, canvasW = 0, maxPan = 0, centerOffset = 0;
       var pan = 0, panVel = 0, targetPan = null, currentOffset = 0;
+      /* first composite render centres on 1940 (see render); after that
+         the pan is the visitor's own and renders preserve it */
+      var homePanPending = true;
       var mouseU = null, mouseInShell = false, hoveringNode = false;
       var dragging = false, tweening = false, panRaf = null, lastTick = 0;
       var suppressClickUntil = 0;
@@ -1286,7 +1289,10 @@
           html += '<div class="era-label" style="left:' + x.toFixed(1) +
             'px;top:' + eraY + 'px">' + esc(era.name) + "</div>";
         });
-        return { pos: pos, height: eraY + 42, decor: html };
+        /* homeX: canvas x of the 1940 axis mark, the opening centre —
+           the densest generation (Moriyama / Nakahira / Araki era)
+           fills the first screen instead of the sparse 1890s */
+        return { pos: pos, height: eraY + 42, decor: html, homeX: axisX(1940) };
       }
 
       function layoutTimeline(W) {
@@ -1453,6 +1459,16 @@
         stage.style.transform = "translate3d(" + currentOffset.toFixed(1) + "px,0,0)";
         updatePanUI();
       }
+      /* deep-link arrival: centre the target person in the viewport
+         (same framing as keyboard focus), so closing the panel lands
+         on them rather than on the 1940 opening view */
+      function centerOnPhotographer(id) {
+        if (mode !== "composite" || !rects[id]) return;
+        var r = rects[id];
+        targetPan = null; panVel = 0;
+        pan = clampNum(r.x + r.w / 2 - viewportW / 2, 0, maxPan);
+        applyPan();
+      }
       function desiredPanVel() {
         if (mode !== "composite" || dragging || tweening || hoveringNode ||
             !mouseInShell || mouseU === null || reducedMotion()) return 0;
@@ -1512,7 +1528,11 @@
         maxPan = mode === "composite" ? Math.max(0, canvasW - viewportW) : 0;
         centerOffset = Math.max(0, (viewportW - canvasW) / 2);
         if (mode === "composite") {
-          pan = panRatio != null ? panRatio * maxPan : clampNum(pan, 0, maxPan);
+          if (panRatio != null) pan = panRatio * maxPan;
+          else if (homePanPending && out.homeX != null) {
+            pan = clampNum(out.homeX - viewportW / 2, 0, maxPan);
+            homePanPending = false;
+          } else pan = clampNum(pan, 0, maxPan);
         }
         targetPan = null;
         decorEl.style.opacity = 0;
@@ -1700,7 +1720,10 @@
           }
           return;
         }
-        if (route.type === "p" && P[route.id]) openPhotographer(route.id, { fromRoute: true });
+        if (route.type === "p" && P[route.id]) {
+          openPhotographer(route.id, { fromRoute: true });
+          centerOnPhotographer(route.id);
+        }
         else if (route.type === "o" && ORGS[route.id]) openOrg(route.id, { fromRoute: true });
         else if (panelRoute) closePanelActual();
       }
@@ -2448,7 +2471,10 @@
         if (route.type === "p" && !P[route.id]) return;
         if (route.type === "o" && !ORGS[route.id]) return;
         var rebased = replaceHistory(null, "");
-        if (route.type === "p") openPhotographer(route.id, rebased ? null : { fromRoute: true });
+        if (route.type === "p") {
+          openPhotographer(route.id, rebased ? null : { fromRoute: true });
+          centerOnPhotographer(route.id);
+        }
         else openOrg(route.id, rebased ? null : { fromRoute: true });
       })();
       if (document.fonts && document.fonts.ready) {
