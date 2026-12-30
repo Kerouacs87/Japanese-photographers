@@ -403,12 +403,18 @@
       .book-slide {
         flex: 0 0 100%; height: 100%; margin: 0;
         display: grid; place-items: center;
+        /* loading ground: a quiet warm grey while the image arrives,
+           instead of a black void with flashing alt text */
+        background: var(--surface-2);
       }
       .book-slide img {
         display: block; width: 100%; height: 100%; object-fit: contain;
         user-select: none; -webkit-user-select: none;
         -webkit-user-drag: none; pointer-events: none;
+        background: var(--surface-2);
+        opacity: 0; transition: opacity .35s ease, background-color .35s ease;
       }
+      .book-slide img.loaded { opacity: 1; background: #121110; }
       /* carousel controls stay out of the picture: they slide/fade in only
          while the pointer is over the image, keyboard focus is inside, or
          JS flashes them briefly (.controls-on, touch swipe / first sight) */
@@ -540,14 +546,26 @@
         display: grid; place-items: center;
         padding: calc(64px + env(safe-area-inset-top, 0px)) 20px
                  calc(92px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
+        /* the panel's compressed copy sits behind as a placeholder
+           (same aspect, same content box) until the original fades in */
+        background-repeat: no-repeat; background-position: center;
+        background-size: contain;
+        background-origin: content-box; background-clip: content-box;
       }
+      /* once the original arrives the placeholder must go: when the
+         original is smaller than the viewport it renders at natural
+         size, and the contain-sized placeholder would frame it */
+      .lb-slide.loaded { background-image: none !important; }
       .lb-slide img {
         display: block; max-width: 100%; max-height: 100%;
         width: auto; height: auto; object-fit: contain;
         user-select: none; -webkit-user-select: none;
         -webkit-user-drag: none;
+        background: var(--surface-2);
+        opacity: 0; transition: opacity .3s ease;
         box-shadow: 0 18px 60px rgba(0,0,0,.6);
       }
+      .lb-slide img.loaded { opacity: 1; background: transparent; }
       /* lightbox chrome follows the same rule: out of the picture until
          the pointer moves, a tap lands, or focus is on it; idle hides it */
       .lb-btn {
@@ -755,8 +773,9 @@
       }
       @media (prefers-reduced-motion: reduce) {
         .panel, .scrim, .decor, .node, .pan-progress, .book-track,
-        .book-nav, .book-expand, .book-count, .book-dots,
-        .lightbox, .lb-track, .lb-btn, .lb-count, .lb-caption { transition: none; }
+        .book-nav, .book-expand, .book-count, .book-dots, .book-slide img,
+        .lightbox, .lb-track, .lb-btn, .lb-count, .lb-caption,
+        .lb-slide img { transition: none; }
       }
     </style>
   </head>
@@ -1492,6 +1511,92 @@
       var panel = document.getElementById("panel");
       var panelBody = document.getElementById("panelBody");
       var scrim = document.getElementById("scrim");
+
+      /* ---------- deep links + back button ----------
+         The open panel lives in the hash: #p/<photographer-id> or
+         #o/<org-id>, so a single person's page can be shared. Opening
+         the panel pushes ONE history entry; moving panel-to-panel
+         (relation / member / org links) replaces that entry's hash,
+         so the phone back button always closes the panel outright
+         instead of walking the chain or leaving the site. The
+         lightbox pushes its own entry on top (same hash) and back
+         closes it first. All history calls are guarded: in a
+         sandboxed frame pushState may throw, then we fall back to
+         assigning location.hash, and if even that fails the panel
+         simply works without deep links. */
+      var BASE_TITLE = document.title;
+      var panelRoute = null;       /* {type:"p"|"o", id} currently open */
+      var panelEntryPushed = false;   /* current entry is ours to go back from */
+      var lightboxEntryPushed = false;
+      function routeHash(route) {
+        return route ? "#" + route.type + "/" + encodeURIComponent(route.id) : "";
+      }
+      function parseRouteHash() {
+        var m = /^#([po])\/(.+)$/.exec(location.hash || "");
+        if (!m) return null;
+        try { return { type: m[1], id: decodeURIComponent(m[2]) }; }
+        catch (err) { return null; }
+      }
+      function pushHistory(state, hash) {
+        try { history.pushState(state, "", hash || location.pathname + location.search); return true; }
+        catch (err) {
+          try {
+            if (hash && location.hash !== hash) { location.hash = hash; return true; }
+          } catch (err2) {}
+          return false;
+        }
+      }
+      function replaceHistory(state, hash) {
+        try { history.replaceState(state, "", hash || location.pathname + location.search); return true; }
+        catch (err) {
+          try { if (hash) location.hash = hash; } catch (err2) {}
+          return false;
+        }
+      }
+      /* called by openPhotographer/openOrg before showPanel */
+      function syncPanelRoute(route, opts) {
+        var wasOpen = !!panelRoute;
+        var same = wasOpen && panelRoute.type === route.type && panelRoute.id === route.id;
+        panelRoute = route;
+        if (opts && opts.fromRoute) {
+          panelEntryPushed = !!(history.state && history.state.jpPanel);
+          return;
+        }
+        if (!wasOpen) {
+          panelEntryPushed = pushHistory(
+            { jpPanel: route, jpLightbox: false }, routeHash(route));
+        } else if (!same) {
+          replaceHistory(
+            { jpPanel: route, jpLightbox: !!(typeof lb !== "undefined" && lb) },
+            routeHash(route));
+        }
+      }
+      /* back / forward / manual hash edit: make the UI match the URL */
+      function syncFromLocation() {
+        var route = parseRouteHash();
+        var state = history.state;
+        if (typeof lb !== "undefined" && lb && !(state && state.jpLightbox)) {
+          closeLightboxActual();
+        }
+        if (!route) {
+          if (panelRoute) closePanelActual();
+          return;
+        }
+        if (panelRoute && panelRoute.type === route.type && panelRoute.id === route.id) {
+          if (state && state.jpPanel) panelEntryPushed = true;
+          /* forwarded into a lightbox entry whose lightbox is gone:
+             normalize it so ✕/back goes straight to the base page */
+          if (state && state.jpLightbox && !(typeof lb !== "undefined" && lb)) {
+            replaceHistory({ jpPanel: route, jpLightbox: false }, routeHash(route));
+          }
+          return;
+        }
+        if (route.type === "p" && P[route.id]) openPhotographer(route.id, { fromRoute: true });
+        else if (route.type === "o" && ORGS[route.id]) openOrg(route.id, { fromRoute: true });
+        else if (panelRoute) closePanelActual();
+      }
+      window.addEventListener("popstate", syncFromLocation);
+      window.addEventListener("hashchange", syncFromLocation);
       /* keep the name on one line: shrink the title until it fits its column */
       function fitPanelTitle() {
         var h = panelBody.querySelector(".p-head:not(.p-head-org) h2");
@@ -1523,6 +1628,29 @@
         initBookCarousels(panelBody);
       }
       function closePanel() {
+        if (!panelRoute && !panel.classList.contains("on")) return;
+        /* UI close (✕ / scrim / Escape / stage click) goes through
+           history when the panel entry is ours, so it behaves exactly
+           like the back button; popstate does the actual closing */
+        if (panelEntryPushed) {
+          panelEntryPushed = false;
+          var snapshot = panelRoute;
+          history.back();
+          setTimeout(function () {
+            if (panelRoute === snapshot && snapshot) {
+              closePanelActual();
+              replaceHistory(null, "");
+            }
+          }, 400);
+          return;
+        }
+        closePanelActual();
+        replaceHistory(null, ""); /* clear a deep-link hash we didn't push */
+      }
+      function closePanelActual() {
+        if (typeof lb !== "undefined" && lb) closeLightboxActual();
+        panelRoute = null; panelEntryPushed = false;
+        document.title = BASE_TITLE;
         panel.classList.remove("on"); scrim.classList.remove("on");
         document.body.classList.remove("panel-open");
         panel.setAttribute("aria-hidden", "true");
@@ -1615,9 +1743,17 @@
         if (!list.length) return '<p class="empty-rel">无</p>';
         return '<div class="books-grid">' + list.map(function (b) {
           var slides = b.images.map(function (src, i) {
-            return '<figure class="book-slide"><img src="assets/' + esc(src) + '" alt="' +
+            /* panel shows the ~800px compressed copy (assets/books-thumb/…);
+               the original stays in data-full for the lightbox, and is also
+               the one-time onerror fallback if a thumb is ever missing */
+            var thumb = src.replace(/^books\//, "books-thumb/");
+            return '<figure class="book-slide"><img src="assets/' + esc(thumb) +
+              '" data-full="assets/' + esc(src) + '" alt="' +
               esc(b.title) + " 预览图 " + (i + 1) +
-              '" loading="lazy" decoding="async" draggable="false"></figure>';
+              '" loading="lazy" decoding="async" draggable="false" ' +
+              'onload="this.classList.add(\'loaded\')" ' +
+              'onerror="if(!this.dataset.fbk){this.dataset.fbk=1;this.src=this.dataset.full}' +
+              'else{this.classList.add(\'loaded\')}"></figure>';
           }).join("");
           var sourceHtml = function (s) {
             if (!s) return "";
@@ -1698,10 +1834,18 @@
         if (lb.onSync) lb.onSync(lb.idx);
       }
       function openLightbox(opts) {
+        var wasOpen = !!lb;
         lb = opts;
+        /* lightbox keeps the original; the compressed copy is the
+           placeholder behind it and the one-time onerror fallback */
         lbTrack.innerHTML = opts.images.map(function (im) {
-          return '<figure class="lb-slide"><img src="' + esc(im.src) + '" alt="' +
-            esc(im.alt) + '" draggable="false" decoding="async"></figure>';
+          return '<figure class="lb-slide" style="background-image:url(\'' +
+            esc(im.thumb || im.src) + '\')"><img src="' + esc(im.src) +
+            '" data-fbk="' + esc(im.thumb || im.src) + '" alt="' +
+            esc(im.alt) + '" draggable="false" decoding="async" ' +
+            'onload="this.classList.add(\'loaded\');this.parentElement.classList.add(\'loaded\')" ' +
+            'onerror="if(!this.dataset.err){this.dataset.err=1;this.src=this.dataset.fbk}' +
+            'else{this.classList.add(\'loaded\');this.parentElement.classList.add(\'loaded\')}"></figure>';
         }).join("");
         lbTitle.textContent = opts.title || "";
         lightbox.setAttribute("aria-label", (opts.title || "") + " 大图查看");
@@ -1713,11 +1857,33 @@
         if (opts.viaKeyboard) {
           document.getElementById("lbClose").focus({ preventScroll: true });
         }
+        /* its own history entry (same hash), so the phone back button
+           closes the lightbox first instead of the panel beneath it */
+        if (!wasOpen) {
+          lightboxEntryPushed = pushHistory(
+            { jpPanel: panelRoute, jpLightbox: true }, routeHash(panelRoute));
+        }
       }
       function closeLightbox() {
         if (!lb) return;
+        /* UI close goes through history when we pushed the entry, so
+           back-button and ✕ land in the same place; popstate does
+           the actual closing (see syncFromLocation) */
+        if (lightboxEntryPushed && history.state && history.state.jpLightbox) {
+          lightboxEntryPushed = false;
+          var snapshot = lb;
+          history.back();
+          setTimeout(function () {
+            if (lb === snapshot) closeLightboxActual();
+          }, 400);
+          return;
+        }
+        closeLightboxActual();
+      }
+      function closeLightboxActual() {
+        if (!lb) return;
         var back = lb.returnFocus, viaKeyboard = lb.viaKeyboard;
-        lb = null;
+        lb = null; lightboxEntryPushed = false;
         clearTimeout(lbHideTimer);
         lightbox.classList.remove("on");
         lightbox.classList.remove("controls-on");
@@ -1854,7 +2020,12 @@
             openLightbox({
               images: Array.prototype.map.call(
                 track.querySelectorAll("img"),
-                function (im) { return { src: im.getAttribute("src"), alt: im.alt }; }
+                function (im) {
+                  return {
+                    src: im.dataset.full || im.getAttribute("src"),
+                    thumb: im.getAttribute("src"), alt: im.alt
+                  };
+                }
               ),
               sources: sources, idx: idx,
               title: titleEl ? titleEl.textContent : "",
@@ -1931,8 +2102,11 @@
           car.addEventListener("pointercancel", endSwipe);
         });
       }
-      function openPhotographer(id) {
+      function openPhotographer(id, opts) {
         var p = P[id];
+        if (!p) return;
+        syncPanelRoute({ type: "p", id: id }, opts);
+        document.title = p.name_zh + " · " + BASE_TITLE;
         selectedId = id; hoverId = null; applyHighlight();
         var orgHtml = p.organizations.filter(function (name) { return ORG_NAME_TO_ID[name]; })
           .map(function (name) {
@@ -1969,7 +2143,9 @@
                 '<div class="note">' + esc(r.note) + "</div></span></div>";
             }).join("") + "</div>";
         }
-        if (!relHtml) relHtml = '<p class="empty-rel">与本图 32 人之间暂无有据可查的师承、影响或对立记录。</p>';
+        if (!relHtml) relHtml = '<p class="empty-rel">与本图其他 ' +
+          (DATA.photographers.length - 1) +
+          ' 位摄影师之间暂无有据可查的师承、影响或对立记录。</p>';
         showPanel(
           '<div class="p-head">' + portraitHtml(p) +
           '<div class="p-id">' +
@@ -1992,8 +2168,11 @@
         );
       }
 
-      function openOrg(oid) {
+      function openOrg(oid, opts) {
         var o = ORGS[oid];
+        if (!o) return;
+        syncPanelRoute({ type: "o", id: oid }, opts);
+        document.title = o.name + " · " + BASE_TITLE;
         selectedId = null; hoverId = null; applyHighlight();
         /* highlight members on the graph */
         var memberIds = {};
@@ -2150,6 +2329,19 @@
         }, 160);
       });
       render(false);
+      /* arriving on a deep link (#p/<id> / #o/<id>): turn the arrival
+         entry into the base page and push the panel on top of it, so
+         back / ✕ closes the panel and lands on the graph instead of
+         leaving the site */
+      (function initRoute() {
+        var route = parseRouteHash();
+        if (!route) return;
+        if (route.type === "p" && !P[route.id]) return;
+        if (route.type === "o" && !ORGS[route.id]) return;
+        var rebased = replaceHistory(null, "");
+        if (route.type === "p") openPhotographer(route.id, rebased ? null : { fromRoute: true });
+        else openOrg(route.id, rebased ? null : { fromRoute: true });
+      })();
       if (document.fonts && document.fonts.ready) {
         document.fonts.ready.then(function () {
           measureCache = {};
