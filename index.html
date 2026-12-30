@@ -318,16 +318,37 @@
         text-decoration: underline; text-underline-offset: 3px; min-height: 28px;
       }
 
-      /* ---------- nodes: a small star point, name, years ---------- */
+      /* ---------- nodes: a small star point, name, years ----------
+         The pill outline and fill live on ::before/::after, masked
+         with a circular notch centred on the star point: where the
+         point's halo crosses the outline, the line breaks open
+         instead of cutting through the glow. The notch widens as
+         the point lights up (org-hot / org-self below); the pill's
+         size and position are unchanged. */
+      @property --bc { syntax: "<color>"; inherits: true; initial-value: transparent; }
+      @property --fill { syntax: "<color>"; inherits: true; initial-value: transparent; }
+      @property --gap-r { syntax: "<length>"; inherits: true; initial-value: 11.5px; }
       .node {
+        --bc: transparent; --fill: transparent; --bs: solid;
+        --gap-r: 11.5px; --dot-x: 12.5px; --dot-y: 15.5px;
         position: absolute; top: 0; left: 0; text-align: left;
         background: transparent; border: 1px solid transparent; border-radius: 999px;
         padding: 6px 14px 6px 7px; overflow: visible;
         display: flex; align-items: center;
-        transition: opacity .35s ease, border-color .2s, background .35s;
+        transition: opacity .35s ease, --bc .2s, --fill .35s, --gap-r .25s ease;
         will-change: transform;
       }
-      .node:hover { background: rgba(236,231,219,.055); border-color: rgba(236,231,219,.16); z-index: 6; }
+      .node::before, .node::after {
+        content: ""; position: absolute; inset: -1px; border-radius: inherit;
+        pointer-events: none;
+        -webkit-mask: radial-gradient(circle at var(--dot-x) var(--dot-y),
+          transparent calc(var(--gap-r) - 1px), #000 var(--gap-r));
+        mask: radial-gradient(circle at var(--dot-x) var(--dot-y),
+          transparent calc(var(--gap-r) - 1px), #000 var(--gap-r));
+      }
+      .node::before { border: 1px var(--bs) var(--bc); }
+      .node::after { background: var(--fill); z-index: -1; }
+      .node:hover { --fill: rgba(236,231,219,.055); --bc: rgba(236,231,219,.16); z-index: 6; }
       .node:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
       .node .head { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
       /* the dot sits left of the name, its centre on the name's midline */
@@ -356,12 +377,12 @@
       }
       .stage.mode-org .node.is-founder .founder-badge { display: inline-block; }
       .node.dim { opacity: .13; }
-      .node.selected { border-color: var(--accent); background: rgba(236,231,219,.06); z-index: 7; }
-      .node.neighbor { border-color: rgba(236,231,219,.4); }
+      .node.selected { --bc: var(--accent); --fill: rgba(236,231,219,.06); z-index: 7; }
+      .node.neighbor { --bc: rgba(236,231,219,.4); }
       /* hovering a person lights everyone who shares an organization */
       .node.org-hot {
-        background: rgba(236,231,219,.05); z-index: 5;
-        border-color: color-mix(in srgb, var(--c, #9a9488) 55%, transparent);
+        --fill: rgba(236,231,219,.05); z-index: 5; --gap-r: 13px;
+        --bc: color-mix(in srgb, var(--c, #9a9488) 55%, transparent);
       }
       .node.org-hot .avatar {
         transform: scale(1.3);
@@ -370,8 +391,8 @@
       }
       .node.org-hot .n-name { color: #fffdf6; }
       .node.org-self {
-        background: rgba(236,231,219,.09); z-index: 7;
-        border-color: var(--c, #9a9488);
+        --fill: rgba(236,231,219,.09); z-index: 7; --gap-r: 14.5px;
+        --bc: var(--c, #9a9488);
       }
       .node.org-self .avatar {
         transform: scale(1.5);
@@ -384,7 +405,7 @@
          appearance stays solid; secondary clones read as echoes —
          dashed pill, hollow star point in that org's colour, smaller
          faded name — and light up together with the primary on hover */
-      .node.is-clone { border-style: dashed; border-color: rgba(236,231,219,.16); }
+      .node.is-clone { --bs: dashed; --bc: rgba(236,231,219,.16); }
       .node.is-clone .avatar {
         background: transparent; border: 1.5px solid var(--c, #9a9488);
         box-shadow: 0 0 0 3px color-mix(in srgb, var(--c, #9a9488) 10%, transparent),
@@ -395,14 +416,14 @@
       }
       .node.is-clone .n-name.long { font-size: 12.5px; }
       .node.is-clone .n-years { color: color-mix(in srgb, var(--ink-3) 78%, transparent); }
-      .node.is-clone:hover { border-color: rgba(236,231,219,.4); }
-      .node.is-clone.selected { border-color: var(--accent); }
+      .node.is-clone:hover { --bc: rgba(236,231,219,.4); }
+      .node.is-clone.selected { --bc: var(--accent); }
       .node.is-clone.selected .n-name,
       .node.is-clone.org-self .n-name { color: #fffdf6; }
       .node.is-clone.org-hot {
-        border-color: color-mix(in srgb, var(--c, #9a9488) 55%, transparent);
+        --bc: color-mix(in srgb, var(--c, #9a9488) 55%, transparent);
       }
-      .node.is-clone.org-self { border-color: var(--c, #9a9488); }
+      .node.is-clone.org-self { --bc: var(--c, #9a9488); }
       /* outside the org view clones merge back into the primary node */
       .node.clone-hidden { opacity: 0 !important; pointer-events: none; }
 
@@ -410,12 +431,16 @@
       .bar-years { display: none; }
       .stage.mode-timeline .node {
         flex-direction: row; align-items: center; gap: 10px;
-        padding: 0 12px; border-radius: 5px; border-color: transparent;
+        padding: 0 12px; border-radius: 5px;
+        --bc: transparent; --bs: solid; --fill: transparent;
         background: color-mix(in srgb, var(--c, #9a9488) 30%, var(--surface));
         box-shadow: none;
       }
-      .stage.mode-timeline .node:hover { border-color: var(--ink); }
-      .stage.mode-timeline .node.selected { border-color: var(--accent); }
+      /* no star point on the lifespan bar, so no notch in its outline */
+      .stage.mode-timeline .node::before,
+      .stage.mode-timeline .node::after { -webkit-mask: none; mask: none; }
+      .stage.mode-timeline .node:hover { --bc: var(--ink); }
+      .stage.mode-timeline .node.selected { --bc: var(--accent); }
       .stage.mode-timeline .avatar,
       .stage.mode-timeline .n-years { display: none; }
       .stage.mode-timeline .n-name { font-size: 14.5px; }
@@ -918,7 +943,12 @@
         .stage.mode-timeline .n-name { font-size: 13.5px; }
         .stage.mode-timeline .n-name.long { font-size: 12.5px; }
         .stage.mode-timeline .bar-years { margin-left: 0; font-size: 10.5px; }
-        .node { padding: 5px 10px 5px 6px; }
+        .node {
+          padding: 5px 10px 5px 6px;
+          --dot-x: 11px; --dot-y: 14px; --gap-r: 10.5px;
+        }
+        .node.org-hot { --gap-r: 12px; }
+        .node.org-self { --gap-r: 13.5px; }
         .node .name-row { gap: 7px; }
         .avatar { width: 8px; height: 8px; }
         .n-years { margin-left: 15px; }
